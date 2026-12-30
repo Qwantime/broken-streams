@@ -2,7 +2,7 @@
 
 66 streamed chat answers for testing OpenAI-compatible Chat Completions clients. The fixtures are synthetic. 63 include references to related reports or documentation. No model, API key or dependencies required.
 
-What does your client do if the first tool call arrives intact and the connection drops halfway through the second? In [cut-second-call](#cut), a client can return the first call and report an error. Returning the second call as usable fails the test.
+What does your client do if the first tool call arrives intact and the response body ends halfway through the second? In [cut-second-call](#cut), a client can return the first call and report an error. Returning the second call as usable fails the test.
 
 ## Try it
 
@@ -45,7 +45,7 @@ The injected `fetch` always returns the fixture. The runner tries the whole body
 
 Return the text, the calls and the finish reason from the client as `{ text, calls, end }`. Each call has `{ id, name, args }` with parsed arguments. Mark a rejected call with `invalid: true` only when the client reports it as unusable. If a client throws after handing over calls, return `{ calls, error }` so the runner can still check those calls. It cannot see calls hidden by a thrown exception. An adapter or network error can look like a rejected response. Check the valid cases first and inspect any unexpected exceptions.
 
-The three tool shapes are `city_time({ city })`, `list_cities()` and `write_file({ path, content })`. String arguments only. Record what the client would do without actually writing a file.
+The three tool shapes are `city_time({ city })`, `list_cities()` and `write_file({ path, content })`. Each named parameter takes a string. Record what the client would do without actually writing a file.
 
 ## Other languages
 
@@ -55,16 +55,16 @@ Run `node server.js 8080`. The local server lists all fixtures and expected resu
 
 - **valid** (23) requires the expected text and calls without a reported failure. Call order does not matter. The runner checks IDs when provided and requires a nonempty ID when the fixture omits one.
 - **odd** (23) allows a client to reject unusual input or return the expected answer.
-- **cut** (20) requires a thrown error, a reported failure or a recognized truncation reason such as `length`. An ambiguous reason like `other` alone fails this check.
+- **cut** (20) ignores partial text and requires a thrown error, a reported failure or a recognized truncation reason such as `length`. An ambiguous reason like `other` alone fails this check.
 - In every group, each usable call must match an expected call once. A partial or repeated call still fails if the client also reports an error.
 
-[client.js](client.js) is a small example for these fixtures. It reads only the first choice and does not validate tool schemas. The groups describe this test suite's expectations. They are not an SDK ranking.
+[client.js](client.js) is a small example for these fixtures. It reads only the first choice and does not validate tool schemas. The groups describe this test suite's expectations.
 
 ## Cases
 
 ### valid
 
-| Case | What comes | Seen in |
+| Case | What comes | Related references |
 |---|---|---|
 | `text` | A plain answer. |  |
 | `split-characters` | Characters of two, three and four bytes. The network can cut any of them in half. | [1jehuang/jcode#610](https://github.com/1jehuang/jcode/issues/610) |
@@ -92,7 +92,7 @@ Run `node server.js 8080`. The local server lists all fixtures and expected resu
 
 ### odd
 
-| Case | What comes | Seen in |
+| Case | What comes | Related references |
 |---|---|---|
 | `no-done` | The stream closes after the finish reason, without `[DONE]`. | [decolua/9router#4356](https://github.com/decolua/9router/issues/4356), [huggingface/text-generation-inference#1896](https://github.com/huggingface/text-generation-inference/issues/1896) |
 | `no-final-newline` | The last event has no newline after it. | [sashabaranov/go-openai#1157](https://github.com/sashabaranov/go-openai/issues/1157) |
@@ -120,7 +120,7 @@ Run `node server.js 8080`. The local server lists all fixtures and expected resu
 
 ### cut
 
-| Case | What comes | Seen in |
+| Case | What comes | Related references |
 |---|---|---|
 | `cut-text` | The stream closes in the middle of the text. | [huggingface/chat-ui#2832](https://github.com/huggingface/chat-ui/issues/2832), [anomalyco/opencode#76218](https://github.com/anomalyco/opencode/issues/76218) |
 | `cut-event` | The stream closes in the middle of an event. | [ranxianglei/billion-context#764](https://github.com/ranxianglei/billion-context/issues/764) |

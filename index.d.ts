@@ -7,8 +7,8 @@ export interface Call {
 }
 
 export interface Answer {
-  text?: string
-  calls?: Call[]
+  text?: string | null
+  calls?: Call[] | null
   /** The finish reason, as the client reports it. */
   end?: string
   /** Report an error here if the client has already delivered any calls. */
@@ -24,9 +24,9 @@ export interface Case {
   type?: string
   /** The connection drops at the end of the body. */
   reset?: boolean
-  /** The right answer. In the `cut` group, only the calls that were whole before the cut. */
+  /** For `cut`, text is ignored and calls list only the ones complete before truncation. */
   answer: { text: string; calls: Call[] }
-  /** Where it happened. */
+  /** Related bug reports, fixes or documentation, if available. */
   seen: string[]
 }
 

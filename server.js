@@ -8,7 +8,7 @@ import { cases } from './cases.js'
 
 export const server = createServer(async (request, response) => {
   request.resume()
-  const name = request.url.split('/')[1]
+  const name = request.url.split('?')[0].split('/')[1]
   const one = cases.find((other) => other.name === name)
   if (!one) {
     response.writeHead(name ? 404 : 200, { 'content-type': 'application/json' })

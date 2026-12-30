@@ -388,7 +388,7 @@ const cut = {
   },
   'error-event': {
     about: 'The error comes in an event named `error`.',
-    body: stream(START, text('Florian')) + 'event: error\n' + event({ error: { message: 'Input does not fit in context length' } }),
+    body: stream(START, text('Florian')) + 'event: error\n' + stream({ message: 'Input does not fit in context length' }, DONE),
     seen: [gh('lmstudio-ai/lmstudio-bug-tracker/issues/2322')],
   },
   'error-string': {

@@ -34,3 +34,18 @@ test('a tool_use finish reason keeps the complete tool call', async () => {
   assert.notEqual(body, one.body)
   assert.deepEqual((await read(respond({ body }))).calls, one.answer.calls)
 })
+
+test('the event name alone can signal a provider error', async () => {
+  const one = cases.find(c => c.name === 'error-event')
+  await assert.rejects(read(respond(one)), /server failed/)
+  const withoutName = one.body.replace('event: error\n', '')
+  assert.equal((await read(respond({ body: withoutName }))).end, 'stop')
+})
+
+test('a usage chunk cannot override a limit or an error', async () => {
+  const body = name => cases.find(c => c.name === name).body
+  const tail = body('finish-twice').split('\n\n').slice(-3).join('\n\n')
+  const usage = name => respond({ body: body(name).replace('data: [DONE]\n\n', tail) })
+  await assert.rejects(read(usage('error-reason-only')), /server failed/)
+  assert.equal((await read(usage('limit-in-text'))).end, 'length')
+})

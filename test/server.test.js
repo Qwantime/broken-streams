@@ -31,3 +31,9 @@ test('/ lists the cases with the right answers', async () => {
 test('an unknown case is a 404', async () => {
   assert.equal((await fetch(`${url}/nothing/v1/chat/completions`, { method: 'POST' })).status, 404)
 })
+
+test('fixture names ignore query parameters', async () => {
+  assert.equal((await fetch(url + '/?list=all')).status, 200)
+  const one = cases.find(c => c.name === 'text')
+  assert.equal(await (await fetch(url + '/text?stream=true')).text(), one.body)
+})

@@ -1,7 +1,7 @@
 {
   "name": "broken-streams",
   "version": "0.1.0",
-  "description": "Streamed chat answers that broke real OpenAI-compatible clients, to test yours against",
+  "description": "Synthetic Chat Completions streams and a local test runner for OpenAI-compatible clients",
   "keywords": ["openai", "openai-compatible", "llm", "streaming", "sse", "tool-calls", "testing", "conformance"],
   "license": "MIT",
   "author": "Vladimir Trufanov (https://qt.studio)",

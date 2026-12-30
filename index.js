@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { cases } from './cases.js'
 
 export { cases }
@@ -50,7 +51,12 @@ async function play(client, one, size, timeout) {
   }
 }
 
-function judge({ group, answer }, { text = '', calls = [], end, error, late }) {
+function judge({ group, answer }, result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return { problem: 'expected an answer object' }
+  const { end, error, late } = result
+  const text = result.text ?? ''
+  const calls = result.calls ?? []
+  if (!Array.isArray(calls) || calls.some(call => !call || typeof call !== 'object')) return { problem: 'expected an array of calls' }
   if (late) return { problem: late }
 
   // Every call that can be used has to be one of the right ones, whatever else the client says.
@@ -77,6 +83,6 @@ function judge({ group, answer }, { text = '', calls = [], end, error, late }) {
 
 // The ids are compared only when the server sent one.
 const same = (right, call) =>
-  call.name === right.name && JSON.stringify(call.args) === JSON.stringify(right.args) && (!right.id || call.id === right.id)
+  call.name === right.name && isDeepStrictEqual(call.args, right.args) && (!right.id || call.id === right.id)
 
 const show = ({ id, name, args }) => `${name}(${JSON.stringify(args)})${id ? ` with the id ${id}` : ''}`

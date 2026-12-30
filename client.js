@@ -6,6 +6,7 @@ export async function read(response) {
   if (!response.ok || !/event-stream/.test(response.headers.get('content-type'))) {
     throw new Error(`Expected a stream, got ${response.status}: ${(await response.text()).slice(0, 200)}`)
   }
+  const whole = /^(stop|end_turn|tool[-_]?calls?|tool[-_]?use)$/i
   let text = ''
   let end
   let done = false
@@ -20,13 +21,14 @@ export async function read(response) {
     const choice = chunk.choices?.[0]
     text += textOf(choice?.delta?.content)
     for (const part of choice?.delta?.tool_calls ?? []) add(calls, part)
-    end = choice?.finish_reason ?? end
+    const reason = choice?.finish_reason
+    if (reason === 'error') throw new Error('The server failed in the middle of the answer')
+    if (reason && (!end || whole.test(end))) end = reason
   }
 
-  if (end === 'error') throw new Error('The server failed in the middle of the answer')
   if (!end && !(done && (text || calls.length))) throw new Error('The stream closed before the answer was finished')
   // With any other reason the answer is cut, and the last call may be half-written.
-  if (end && !/^(stop|end_turn|tool[-_]?calls?|tool[-_]?use)$/i.test(end)) return { text, calls: [], end }
+  if (end && !whole.test(end)) return { text, calls: [], end }
   return {
     text,
     calls: calls.map(({ id, name, args }) => {

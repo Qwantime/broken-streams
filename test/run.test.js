@@ -108,3 +108,49 @@ test('an error cannot hide a usable partial call', async () => {
   const client = says({ error: new Error('cut'), calls: [call({ city: '東' })] })
   assert.match((await run(client, find('cut-call'))).problem, /half-written/)
 })
+
+test('an error can accompany a complete first call on a cut stream', async () => {
+  const client = says({ calls: [florianopolis], error: new Error('stream ended') })
+  assert.deepEqual(await run(client, find('cut-second-call')), {})
+})
+
+test('parsed arguments are independent of key order', async () => {
+  const write = (args) => call(args, { name: 'write_file' })
+  const one = { ...find('call'), answer: { text: '', calls: [write({ path: 'prices.json', content: 'ok' })] } }
+  assert.deepEqual(await run(says({ calls: [write({ content: 'ok', path: 'prices.json' })] }), one), {})
+})
+
+test('empty or malformed adapter results give a diagnostic', async () => {
+  for (const value of [null, undefined, { calls: 'none' }, { calls: [null] }]) {
+    assert.ok((await run(says(value), find('text'))).problem)
+  }
+  assert.deepEqual(await run(says({ text: 'Florianópolis', calls: null }), find('text')), {})
+  assert.deepEqual(await run(says({ text: null, calls: [florianopolis] }), find('call')), {})
+})
+
+test('all four delivery sizes preserve the leading BOM bytes', async () => {
+  const one = find('bom')
+  const attempts = []
+  const result = await run(async fetch => {
+    const pieces = []
+    for await (const piece of (await fetch()).body) pieces.push(piece)
+    attempts.push(pieces.map(p => p.length))
+    assert.deepEqual(Buffer.concat(pieces), Buffer.from(one.body))
+    return one.answer
+  }, one)
+  assert.deepEqual(result, {})
+  const n = Buffer.byteLength(one.body)
+  assert.deepEqual(attempts, [n, 211, 37, 1].map(size =>
+    Array.from({ length: Math.ceil(n / size) }, (_, i) => Math.min(size, n - i * size))))
+})
+
+test('both reset cases deliver their bytes and end with an error', async () => {
+  for (const name of ['reset', 'reset-after-finish']) {
+    const one = find(name)
+    const chunks = []
+    await assert.rejects(async () => {
+      for await (const chunk of respond(one, 37).body) chunks.push(chunk)
+    }, /terminated/)
+    assert.deepEqual(Buffer.concat(chunks), Buffer.from(one.body))
+  }
+})
