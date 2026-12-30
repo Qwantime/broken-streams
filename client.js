@@ -32,6 +32,7 @@ export async function read(response) {
   return {
     text,
     calls: calls.map(({ id, name, args }) => {
+      // Only list_cities has no parameters in these fixtures. Check your own tool schemas here.
       if (!args && name !== 'list_cities') throw new Error(`Missing arguments for ${name}`)
       return { id: id || `call_${crypto.randomUUID()}`, name, args: JSON.parse(args || '{}') }
     }),

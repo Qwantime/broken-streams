@@ -154,3 +154,53 @@ test('both reset cases deliver their bytes and end with an error', async () => {
     assert.deepEqual(Buffer.concat(chunks), Buffer.from(one.body))
   }
 })
+
+test('JSON arguments can come from another realm or a dictionary without a prototype', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const city = florianopolis.args
+  for (const args of [runInNewContext('({city: "Florianópolis"})'), Object.assign(Object.create(null), city)]) {
+    assert.deepEqual(await run(says({ calls: [call(args)] }), find('call')), {})
+    assert.ok((await run(says({ calls: [call(args)] }), find('cut-call'))).problem)
+  }
+})
+
+test('byte readers receive all bytes, a clean EOF or the specified reset', async () => {
+  for (const name of ['text', 'split-characters', 'empty-body', 'reset']) {
+    const one = find(name)
+    for (const size of [Infinity, 37, 1]) {
+      const chunks = []
+      const reader = respond(one, size).body.getReader({ mode: 'byob' })
+      const drain = async () => {
+        for (;;) {
+          const { value, done } = await reader.read(new Uint8Array(19))
+          if (done) break
+          chunks.push(value)
+        }
+      }
+      if (one.reset) await assert.rejects(drain(), /terminated/)
+      else await drain()
+      assert.deepEqual(Buffer.concat(chunks), Buffer.from(one.body))
+    }
+  }
+})
+
+test('valid cases check all documented tools before testing truncation', () => {
+  const tools = cases.filter(c => c.group === 'valid').flatMap(c => c.answer.calls.map(call => call.name))
+  assert.deepEqual([...new Set(tools)].sort(), ['city_time', 'list_cities', 'write_file'])
+})
+
+test('a server error after stop cannot count as a successful answer', async () => {
+  const one = find('error-after-stop')
+  assert.equal(one?.group, 'cut')
+  assert.ok(one.body.indexOf('"stop"') >= 0 && one.body.indexOf('"error"') > one.body.indexOf('"stop"'))
+  assert.ok((await run(says({ text: 'Florianópolis', end: 'stop' }), one)).problem)
+})
+
+test('a string flag cannot hide a partial call', async () => {
+  const client = says({ calls: [call({ city: 'Florian' }, { invalid: 'false' })], end: 'stop' })
+  assert.ok((await run(client, find('cut-call'))).problem)
+})
+
+test('a generated tool id must be a string', async () => {
+  assert.ok((await run(says({ calls: [call(florianopolis.args, { id: 1 })] }), find('call-no-id'))).problem)
+})

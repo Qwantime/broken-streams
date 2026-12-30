@@ -26,5 +26,5 @@ export const server = createServer(async (request, response) => {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? 8080)
-  server.listen(port, '127.0.0.1', () => console.log(`${cases.length} cases on http://127.0.0.1:${port}/`))
+  server.listen(port, '127.0.0.1', () => console.log(`${cases.length} cases on http://127.0.0.1:${server.address().port}/`))
 }

@@ -37,3 +37,16 @@ test('fixture names ignore query parameters', async () => {
   const one = cases.find(c => c.name === 'text')
   assert.equal(await (await fetch(url + '/text?stream=true')).text(), one.body)
 })
+
+test('port zero advertises the actual loopback URL', { timeout: 5000 }, async () => {
+  const { spawn } = await import('node:child_process')
+  const { once } = await import('node:events')
+  const { fileURLToPath } = await import('node:url')
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url)), '0'])
+  try {
+    const [line] = await once(child.stdout, 'data')
+    assert.match(line.toString(), /http:\/\/127\.0\.0\.1:[1-9]\d+\//)
+  } finally {
+    child.kill()
+  }
+})

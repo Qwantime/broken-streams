@@ -1,6 +1,6 @@
 # broken-streams
 
-66 streamed chat answers for testing OpenAI-compatible Chat Completions clients. The fixtures are synthetic. 63 include references to related reports or documentation. No model, API key or dependencies required.
+69 streamed chat answers for testing OpenAI-compatible Chat Completions clients. The fixtures are synthetic. 63 include references to related reports or documentation. No model, API key or dependencies required.
 
 What does your client do if the first tool call arrives intact and the response body ends halfway through the second? In [cut-second-call](#cut), a client can return the first call and report an error. Returning the second call as usable fails the test.
 
@@ -43,7 +43,7 @@ for (const one of cases) {
 
 The injected `fetch` always returns the fixture. The runner tries the whole body, then chunks of 211, 37 and 1 byte. It stops at the first failure and returns the problem and chunk size. The default timeout is five seconds per attempt. A timeout does not cancel your client.
 
-Return the text, the calls and the finish reason from the client as `{ text, calls, end }`. Each call has `{ id, name, args }` with parsed arguments. Mark a rejected call with `invalid: true` only when the client reports it as unusable. If a client throws after handing over calls, return `{ calls, error }` so the runner can still check those calls. It cannot see calls hidden by a thrown exception. An adapter or network error can look like a rejected response. Check the valid cases first and inspect any unexpected exceptions.
+Return the text, the calls and the finish reason from the client as `{ text, calls, end }`. Each call has `{ id, name, args }` with parsed JSON arguments. Mark a rejected call with `invalid: true` only when the client reports it as unusable. If a client throws after handing over calls, return `{ calls, error }` so the runner can still check those calls. It cannot see calls hidden by a thrown exception. An adapter or network error can look like a rejected response. Check the valid cases first and inspect any unexpected exceptions.
 
 The three tool shapes are `city_time({ city })`, `list_cities()` and `write_file({ path, content })`. Each named parameter takes a string. Record what the client would do without actually writing a file.
 
@@ -53,9 +53,9 @@ Run `node server.js 8080`. The local server lists all fixtures and expected resu
 
 ## How the runner scores a response
 
-- **valid** (23) requires the expected text and calls without a reported failure. Call order does not matter. The runner checks IDs when provided and requires a nonempty ID when the fixture omits one.
+- **valid** (25) requires the expected text and calls without a reported failure. Call order does not matter. The runner checks IDs when provided and requires a nonempty ID when the fixture omits one.
 - **odd** (23) allows a client to reject unusual input or return the expected answer.
-- **cut** (20) ignores partial text and requires a thrown error, a reported failure or a recognized truncation reason such as `length`. An ambiguous reason like `other` alone fails this check.
+- **cut** (21) ignores partial text and requires a thrown error, a reported failure or a recognized truncation reason such as `length`. An ambiguous reason like `other` alone fails this check.
 - In every group, each usable call must match an expected call once. A partial or repeated call still fails if the client also reports an error.
 
 [client.js](client.js) is a small example for these fixtures. It reads only the first choice and does not validate tool schemas. The groups describe this test suite's expectations.
@@ -86,6 +86,8 @@ Run `node server.js 8080`. The local server lists all fixtures and expected resu
 | `null-content` | `content` is `null` in the first chunk and next to `reasoning_content`. | [khoj-ai/khoj#1370](https://github.com/khoj-ai/khoj/issues/1370) |
 | `empty-tool-calls` | `tool_calls: []` next to every piece of text. | [apache/hertzbeat#4681](https://github.com/apache/hertzbeat/issues/4681) |
 | `call` | A tool call with its arguments in pieces. |  |
+| `list-cities` | A call with a complete empty argument object. |  |
+| `write-file` | A complete write_file call with both arguments. |  |
 | `mixed-calls` | Two calls with their pieces mixed. | [pydantic/pydantic-ai#20406](https://github.com/pydantic/pydantic-ai/issues/20406) |
 | `call-with-finish` | A whole call and the finish reason share a chunk. | [openai/openai-node#3320](https://github.com/openai/openai-node/issues/3320) |
 | `text-with-call` | Text in the same chunk as the start of a call, and more text after it. | [spring-projects/spring-ai#7537](https://github.com/spring-projects/spring-ai/issues/7537) |
@@ -131,6 +133,7 @@ Run `node server.js 8080`. The local server lists all fixtures and expected resu
 | `cut-second-call` | One call is whole, the next one is cut. | [pydantic/pydantic-ai#15961](https://github.com/pydantic/pydantic-ai/pull/15961) |
 | `limit-in-text` | The token limit ends the text: the finish reason is `length`. |  |
 | `limit-in-call` | The token limit ends the arguments. | [langchain-ai/langchainjs#11469](https://github.com/langchain-ai/langchainjs/issues/11469), [run-llama/llama_index#24102](https://github.com/run-llama/llama_index/issues/24102) |
+| `error-after-stop` | The server reports an error after a stop reason and before the final marker. |  |
 | `error-chunk` | An `error` object in the middle of the text. | [langchain-ai/langchain#41490](https://github.com/langchain-ai/langchain/issues/41490), [BerriAI/litellm#60498](https://github.com/BerriAI/litellm/pull/60498) |
 | `error-with-choices` | The error sits next to a normal choice with `finish_reason: "error"`. | [OpenRouter docs](https://openrouter.ai/docs/api_reference/streaming) |
 | `error-reason-only` | `finish_reason: "error"` and nothing else. | [tensorpass/aiconnect#2025](https://github.com/tensorpass/aiconnect/issues/2025) |

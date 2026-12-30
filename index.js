@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util'
 import { cases } from './cases.js'
 
 export { cases }
@@ -13,10 +12,15 @@ export function respond({ body, type = 'text/event-stream', reset }, size = Infi
   const bytes = new TextEncoder().encode(body)
   let at = 0
   const pieces = new ReadableStream({
+    type: 'bytes',
     pull(out) {
       if (at < bytes.length) out.enqueue(bytes.slice(at, (at += size)))
       else if (reset) out.error(new TypeError('terminated'))
-      else out.close()
+      else {
+        const pending = out.byobRequest
+        out.close()
+        pending?.respond(0)
+      }
     },
   })
   return new Response(pieces, { headers: { 'content-type': type } })
@@ -57,13 +61,14 @@ function judge({ group, answer }, result) {
   const text = result.text ?? ''
   const calls = result.calls ?? []
   if (!Array.isArray(calls) || calls.some(call => !call || typeof call !== 'object')) return { problem: 'expected an array of calls' }
+  if (calls.some(c => c.invalid !== undefined && typeof c.invalid !== 'boolean')) return { problem: 'expected a boolean invalid flag' }
   if (late) return { problem: late }
 
   // Every call that can be used has to be one of the right ones, whatever else the client says.
   const missing = [...answer.calls]
   for (const call of calls.filter(({ invalid }) => !invalid)) {
     const at = missing.findIndex((right) => same(right, call))
-    if (!call.id) return { problem: 'returned a call without an id' }
+    if (typeof call.id !== 'string' || !call.id) return { problem: 'returned a call without an id' }
     if (at >= 0) missing.splice(at, 1)
     else if (answer.calls.some((right) => same(right, call))) return { problem: `returned the call ${show(call)} twice` }
     else return { problem: `returned ${group === 'cut' ? 'a half-written' : 'the'} call ${show(call)}` }
@@ -81,8 +86,18 @@ function judge({ group, answer }, result) {
   if (missing.length) return { problem: `left out the call ${show(missing[0])}` }
 }
 
+// Compare parsed JSON by value, including when the adapter runs in a separate JS realm.
+function sameJSON(expected, actual) {
+  if (expected === actual) return true
+  if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false
+  if (Array.isArray(expected) !== Array.isArray(actual)) return false
+  const keys = Object.keys(expected)
+  return keys.length === Object.keys(actual).length &&
+    keys.every(key => Object.hasOwn(actual, key) && sameJSON(expected[key], actual[key]))
+}
+
 // The ids are compared only when the server sent one.
 const same = (right, call) =>
-  call.name === right.name && isDeepStrictEqual(call.args, right.args) && (!right.id || call.id === right.id)
+  call.name === right.name && sameJSON(right.args, call.args) && (!right.id || call.id === right.id)
 
 const show = ({ id, name, args }) => `${name}(${JSON.stringify(args)})${id ? ` with the id ${id}` : ''}`

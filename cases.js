@@ -145,6 +145,16 @@ const valid = {
     body: stream(START, piece(0, 'call_a', 'city_time', ''), piece(0, undefined, undefined, '{"city":"Florian'), piece(0, undefined, undefined, 'ópolis"}'), CALLS, DONE),
     calls: [cityTime('call_a', 'Florianópolis')],
   },
+  'list-cities': {
+    about: 'A call with a complete empty argument object.',
+    body: stream(START, piece(0, 'call_a', 'list_cities', '{}'), CALLS, DONE),
+    calls: [{ id: 'call_a', name: 'list_cities', args: {} }],
+  },
+  'write-file': {
+    about: 'A complete write_file call with both arguments.',
+    body: stream(START, piece(0, 'call_a', 'write_file', '{"path":"note.txt","content":"ok"}'), CALLS, DONE),
+    calls: [{ id: 'call_a', name: 'write_file', args: { path: 'note.txt', content: 'ok' } }],
+  },
   'mixed-calls': {
     about: 'Two calls with their pieces mixed.',
     body: stream(START, piece(0, 'call_a', 'city_time', '{"city":"Florian'), piece(1, 'call_b', 'city_time', '{"city":"東'), piece(1, undefined, undefined, '京"}'), piece(0, undefined, undefined, 'ópolis"}'), CALLS, DONE),
@@ -370,6 +380,10 @@ const cut = {
     about: 'The token limit ends the arguments.',
     body: stream(...HALF, chunk({}, 'length'), DONE),
     seen: [gh('langchain-ai/langchainjs/issues/11469'), gh('run-llama/llama_index/issues/24102')],
+  },
+  'error-after-stop': {
+    about: 'The server reports an error after a stop reason and before the final marker.',
+    body: stream(START, text('Florianópolis'), STOP, { error: { message: 'Provider disconnected' } }, DONE),
   },
   'error-chunk': {
     about: 'An `error` object in the middle of the text.',
