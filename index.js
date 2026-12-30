@@ -1,0 +1,82 @@
+import { cases } from './cases.js'
+
+export { cases }
+
+// Finish reasons that say the answer is whole, and the ones that say it isn't.
+const WHOLE = /^(stop|end_turn|tool[-_]?calls?|tool[-_]?use)$/i
+const CUT = /^(length|max_tokens|content[-_]?filter|error|interrupted|incomplete|aborted)$/i
+
+/** The response to a request, with the body cut into pieces of `size` bytes. */
+export function respond({ body, type = 'text/event-stream', reset }, size = Infinity) {
+  if (size !== Infinity && (!Number.isSafeInteger(size) || size < 1)) throw new RangeError(`A piece can't have ${size} bytes`)
+  const bytes = new TextEncoder().encode(body)
+  let at = 0
+  const pieces = new ReadableStream({
+    pull(out) {
+      if (at < bytes.length) out.enqueue(bytes.slice(at, (at += size)))
+      else if (reset) out.error(new TypeError('terminated'))
+      else out.close()
+    },
+  })
+  return new Response(pieces, { headers: { 'content-type': type } })
+}
+
+/**
+ * Plays a case to a client in one piece, then in pieces of 211, 37 and 1 byte, until it gets one wrong.
+ *
+ * The client gets a `fetch` and returns `{ text, calls: [{ id, name, args }], end }`, or throws.
+ * The result has a `problem` if the client got the case wrong. `quiet` means that nothing
+ * the client returned says that the answer is cut.
+ */
+export async function run(client, one, { timeout = 5000 } = {}) {
+  for (const size of [Infinity, 211, 37, 1]) {
+    const result = judge(one, await play(client, one, size, timeout))
+    if (result) return { ...result, size }
+  }
+  return {}
+}
+
+async function play(client, one, size, timeout) {
+  let timer
+  const late = new Promise((resolve) => {
+    timer = setTimeout(resolve, timeout, { late: `gave no answer in ${timeout} ms` })
+  })
+  try {
+    return await Promise.race([client(async () => respond(one, size)), late])
+  } catch (error) {
+    return { error: error || new Error('Client failed') }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function judge({ group, answer }, { text = '', calls = [], end, error, late }) {
+  if (late) return { problem: late }
+
+  // Every call that can be used has to be one of the right ones, whatever else the client says.
+  const missing = [...answer.calls]
+  for (const call of calls.filter(({ invalid }) => !invalid)) {
+    const at = missing.findIndex((right) => same(right, call))
+    if (!call.id) return { problem: 'returned a call without an id' }
+    if (at >= 0) missing.splice(at, 1)
+    else if (answer.calls.some((right) => same(right, call))) return { problem: `returned the call ${show(call)} twice` }
+    else return { problem: `returned ${group === 'cut' ? 'a half-written' : 'the'} call ${show(call)}` }
+  }
+
+  const failed = error ? `failed: ${String(error.message ?? error).split('\n')[0]}`
+    : CUT.test(end) ? `said that the answer is cut: ${end}`
+    : calls.some(({ invalid }) => invalid) && 'called a good tool call invalid'
+  if (failed) return group === 'valid' ? { problem: failed } : undefined
+  if (group === 'cut') {
+    if (WHOLE.test(end)) return { problem: `said that the answer is whole: ${end}` }
+    return { problem: end ? `unrecognized finish reason: ${end}` : 'gave no error and no reason', quiet: true }
+  }
+  if (text !== answer.text) return { problem: `returned the text ${JSON.stringify(text)}` }
+  if (missing.length) return { problem: `left out the call ${show(missing[0])}` }
+}
+
+// The ids are compared only when the server sent one.
+const same = (right, call) =>
+  call.name === right.name && JSON.stringify(call.args) === JSON.stringify(right.args) && (!right.id || call.id === right.id)
+
+const show = ({ id, name, args }) => `${name}(${JSON.stringify(args)})${id ? ` with the id ${id}` : ''}`

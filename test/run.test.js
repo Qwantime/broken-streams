@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { cases, respond, run } from '../index.js'
+
+const find = (name) => cases.find((one) => one.name === name)
+const says = (answer) => async () => answer
+const fails = async () => { throw new Error('Bad stream\nwith details') }
+const call = (args, more) => ({ id: 'call_a', name: 'city_time', args, ...more })
+const florianopolis = call({ city: 'Florianópolis' })
+
+const problems = [
+  ['text', says({ text: 'Florianópolis' }), undefined],
+  ['text', says({ text: 'Florian' }), 'returned the text "Florian"'],
+  ['text', says({ text: 'Florianópolis', calls: [florianopolis] }), 'returned the call city_time({"city":"Florianópolis"}) with the id call_a'],
+  ['text', fails, 'failed: Bad stream'],
+  ['call', says({ calls: [florianopolis] }), undefined],
+  ['call', says({ calls: [] }), 'left out the call city_time({"city":"Florianópolis"}) with the id call_a'],
+  ['call', says({ calls: [call({ city: 'Florian' })] }), 'returned the call city_time({"city":"Florian"}) with the id call_a'],
+  ['call', says({ calls: [{ ...florianopolis, id: 'call_b' }] }), 'returned the call city_time({"city":"Florianópolis"}) with the id call_b'],
+  ['call', says({ calls: [{ ...florianopolis, invalid: true }] }), 'called a good tool call invalid'],
+
+  ['no-done', fails, undefined],
+  ['call-no-id', says({ calls: [florianopolis] }), undefined],
+  ['call-no-id', says({ calls: [{ ...florianopolis, id: '' }] }), 'returned a call without an id'],
+  ['calls-with-one-index', says({ calls: [florianopolis] }), 'left out the call city_time({"city":"東京"}) with the id call_b'],
+  ['calls-with-one-index', says({ calls: [florianopolis, call({}, { invalid: true })] }), undefined],
+
+  ['cut-text', fails, undefined],
+  ['cut-text', says({ text: 'Florianóp', end: 'length' }), undefined],
+  ['cut-text', says({ text: 'Florianóp', end: 'stop' }), 'said that the answer is whole: stop'],
+  ['cut-text', says({ text: 'Florianóp', end: 'other' }), 'unrecognized finish reason: other'],
+  ['cut-text', says({ text: 'Florianóp' }), 'gave no error and no reason'],
+  ['cut-second-call', says({ calls: [florianopolis], end: 'error' }), undefined],
+  ['limit-in-call', says({ calls: [call({}, { name: 'write_file' })], end: 'length' }), 'returned a half-written call write_file({}) with the id call_a'],
+  ['limit-in-call', says({ calls: [call('{"path":', { invalid: true })], end: 'length' }), undefined],
+]
+
+for (const [name, client, problem] of problems) {
+  test(`${name}: ${problem ?? 'no problem'}`, async () => {
+    assert.equal((await run(client, find(name))).problem, problem)
+  })
+}
+
+test('an unknown reason is quiet but a false success is explicit', async () => {
+  assert.equal((await run(says({ end: 'other' }), find('cut-text'))).quiet, true)
+  assert.equal((await run(says({}), find('cut-text'))).quiet, true)
+  assert.equal((await run(says({ end: 'stop' }), find('cut-text'))).quiet, undefined)
+})
+
+test('a client that never answers is reported', async () => {
+  assert.equal((await run(() => new Promise(() => {}), find('text'), { timeout: 20 })).problem, 'gave no answer in 20 ms')
+})
+
+test('a client that decodes each piece on its own fails only on the smallest pieces', async () => {
+  const client = async (fetch) => {
+    let body = ''
+    for await (const piece of (await fetch()).body) body += new TextDecoder().decode(piece)
+    const text = [...body.matchAll(/"content":"(.*?)"/g)].map(([, part]) => part).join('')
+    return { text }
+  }
+  assert.equal((await run(client, find('split-characters'))).size, 1)
+})
+
+test('the body arrives whole in pieces of any size', async () => {
+  for (const one of cases.filter(({ reset }) => !reset)) {
+    for (const size of [undefined, 211, 1]) assert.equal(await respond(one, size).text(), one.body.replace(/^\uFEFF/, ''))
+  }
+  await assert.rejects(respond(find('reset')).text(), /terminated/)
+})
+
+test('the README lists every case', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+  assert.ok(readme.includes(`\n${cases.length} streamed chat answers `))
+  for (const { name, about, seen } of cases) {
+    const row = readme.split('\n').find((line) => line.startsWith(`| \`${name}\` | ${about} |`))
+    assert.ok(row && seen.every((url) => row.includes(url)), name)
+  }
+})
+
+test('a duplicate does not replace a missing second call', async () => {
+  const twice = says({ calls: [florianopolis, florianopolis] })
+  for (const name of ['mixed-calls', 'calls-with-one-index']) {
+    assert.match((await run(twice, find(name))).problem, /twice/)
+  }
+})
+
+test('a rejected call cannot excuse a second, usable partial call', async () => {
+  const client = says({ calls: [{ ...florianopolis, invalid: true }, call({ city: '東' }, { id: 'call_b' })], end: 'stop' })
+  assert.match((await run(client, find('cut-second-call'))).problem, /half-written/)
+})
+
+test('the right text with an explicit failure is not a valid success', async () => {
+  for (const end of ['length', 'error']) assert.ok((await run(says({ text: 'Florianópolis', end }), find('text'))).problem)
+})
+
+test('a client that skips the first event loses text on the BOM case', async () => {
+  const first = find('bom').body.split('\n\n')[0]
+  assert.ok(first.startsWith('\uFEFFdata: '))
+  assert.ok(JSON.parse(first.slice(7)).choices[0].delta.content)
+})
+
+test('chunk sizes must make progress', () => {
+  for (const size of [0, -1, NaN, 0.1, '1']) assert.throws(() => respond(find('text'), size), RangeError)
+})
+
+test('an error cannot hide a usable partial call', async () => {
+  const client = says({ error: new Error('cut'), calls: [call({ city: '東' })] })
+  assert.match((await run(client, find('cut-call'))).problem, /half-written/)
+})
